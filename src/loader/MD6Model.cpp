@@ -76,18 +76,41 @@ i32 MD6Model::ParseMeshTrisNum(std::string content) {
 /// @param weightCounter This tracks the weight counter used later for MD5
 /// exporting.
 void MD6Model::ParseMeshVert(std::string line, std::vector<ImportedVert> &verts,
+                             std::vector<ImportedWeight> &weights,
                              i32 &weightCounter) {
   ImportedVert vert;
   i32 index = 0;
-  std::sscanf(line.c_str(), "vert %i ( %f %f %f ) ( %f %f ) ( %i %*[^]", &index,
-              &vert.pos.x, &vert.pos.y, &vert.pos.z, &vert.u, &vert.v,
-              &vert.joint);
-  vert.bias = 1.0f; // We just set this to 1.0.
-  vert.startWeight = weightCounter;
-  vert.countWeight = 1;
-  verts[index] = vert;
+  glm::vec3 position;
+  std::vector<ImportedWeight> weight;
+  weight.resize(4); // We have a maximum number of 4 weights
 
-  weightCounter++;
+  std::sscanf(line.c_str(),
+              "vert %i ( %f %f %f ) ( %f %f ) ( %i %i %i %i %f %f %f %f )",
+              &index, &position.x, &position.y, &position.z, &vert.u, &vert.v,
+              &weight[0].joint, &weight[1].joint, &weight[2].joint,
+              &weight[3].joint, &weight[0].bias, &weight[1].bias,
+              &weight[2].bias, &weight[3].bias);
+
+  i32 numWeights = 0;
+  for (i32 i = 0; i < weight.size(); i++) {
+    // Skip weights for joint -1
+    if (weight[i].joint == -1) {
+      continue;
+    }
+
+    weights.push_back(weight[i]);
+    weights[weightCounter + i].pos = position;
+    numWeights++;
+  }
+
+  // This is the number of used weights not parsed weights.
+  vert.countWeight = numWeights;
+  // Set the starting weight.
+  vert.startWeight = weightCounter;
+
+  weightCounter += numWeights;
+
+  verts[index] = vert;
 }
 
 /// Parses the md6mesh tris.
@@ -111,31 +134,32 @@ ImportedMesh MD6Model::LoadMesh(Node node) {
   // Used to count the number of weights loaded.
   i32 weightCount = 0;
 
-  std::string vertNum = node.content[2];
-
   // Parse the headers
-  numVerts = ParseMeshVertNum(vertNum);
-  std::cout << "Number of verts: " <<numVerts << std::endl;
-  mesh.verts.resize(numVerts);
+  for (i32 i = 0; i < node.content.size(); i++) {
+    std::string line = node.content[i];
 
-  std::string trisNum = node.content[3];
+    if (String::Find(line, "verts")) {
+      numVerts = ParseMeshVertNum(line);
+      mesh.verts.resize(numVerts);
+    }
 
-  numTris = ParseMeshTrisNum(trisNum);
-  std::cout << "Number of tris: " << numTris << std::endl;
+    if (String::Find(line, "tris")) {
+      numTris = ParseMeshTrisNum(line);
+    }
+  }
 
   // Handle verts
   for (i32 i = 0; i < node.children[0].content.size(); i++) {
     std::string line = node.children[0].content[i];
 
     if (String::Find(line, "vert")) {
-      ParseMeshVert(line, mesh.verts, weightCount);
+      ParseMeshVert(line, mesh.verts, mesh.weights, weightCount);
     }
   }
 
   // Handle tris
   for (i32 i = 0; i < node.children[1].content.size(); i++) {
     std::string line = node.children[1].content[i];
-
     if (String::Find(line, "tri")) {
       mesh.tris.push_back(ParseMeshTri(line));
     }
@@ -202,10 +226,10 @@ ImportedModel MD6Model::Load(const char *fileName) {
   std::vector<glm::mat4> jointMatrixes = BuildWorldMatrices(model.joints);
 
   for (i32 i = 0; i < model.meshes.size(); i++) {
-    for (i32 j = 0; j < model.meshes[i].verts.size(); j++) {
-      model.meshes[i].verts[j].pos =
-          ComputeWeightPos(model.meshes[i].verts[j].pos,
-                           jointMatrixes[model.meshes[i].verts[j].joint]);
+    for (i32 j = 0; j < model.meshes[i].weights.size(); j++) {
+      model.meshes[i].weights[j].pos =
+          ComputeWeightPos(model.meshes[i].weights[j].pos,
+                           jointMatrixes[model.meshes[i].weights[j].joint]);
     }
   }
 
@@ -343,8 +367,8 @@ void LoadFrames(Node node,
 /// @param fileName The file to parse.
 /// @return A full imported animation complete with joint information for each
 /// frame.
-ImportedAnimation *MD6Model::LoadAnim(const char *fileName) {
-  ImportedAnimation *animation = new ImportedAnimation();
+ImportedAnimation MD6Model::LoadAnim(const char *fileName) {
+  ImportedAnimation animation = ImportedAnimation();
   FileParser parser = FileParser();
   if (!parser.Open(fileName)) {
     std::cout << "Failed to load animation" << std::endl;
@@ -357,26 +381,26 @@ ImportedAnimation *MD6Model::LoadAnim(const char *fileName) {
 
   parser.ExpectString("numFrames");
   numFrames = parser.ReadInt();
-  animation->frames.resize(numFrames);
+  animation.frames.resize(numFrames);
 
   parser.ExpectString("frameRate");
-  animation->frameRate = parser.ReadInt();
+  animation.frameRate = parser.ReadInt();
 
   parser.ExpectString("numJoints");
   numJoints = parser.ReadInt();
 
   // We setup the joints in advance.
-  animation->joints.resize(numJoints);
-  animation->baseFrameJoints.resize(numJoints);
+  animation.joints.resize(numJoints);
+  animation.baseFrameJoints.resize(numJoints);
 
   parser.ExpectString("joints {");
   Node hierarchyNode = parser.ReadBraceContent();
-  LoadHierarchy(hierarchyNode, animation->joints);
+  LoadHierarchy(hierarchyNode, animation.joints);
 
   parser.ExpectString("frames {");
   Node framesNode = parser.ReadBraceContent();
-  LoadFrames(framesNode, animation->frames, animation->joints,
-             animation->baseFrameJoints);
+  LoadFrames(framesNode, animation.frames, animation.joints,
+             animation.baseFrameJoints);
 
   // We export straight to MD5.
 

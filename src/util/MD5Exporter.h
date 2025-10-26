@@ -11,7 +11,7 @@ class MD5Exporter {
 public:
   static void ExportMesh(ImportedModel model,
                          const std::string &exportedFilepath);
-  static void ExportAnimation(ImportedAnimation *animation,
+  static void ExportAnimation(ImportedAnimation animation,
                               const std::string &exportedFilepath);
 
   static glm::quat ConvertQuatToMD5Format(const glm::quat &md6Quat);

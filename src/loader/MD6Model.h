@@ -7,12 +7,13 @@ class MD6Model {
 public:
   static ImportedModel Load(const char *fileName);
 
-  static ImportedAnimation *LoadAnim(const char *fileName);
+  static ImportedAnimation LoadAnim(const char *fileName);
 
 private:
   static ImportedMesh LoadMesh(Node node);
   static std::array<i32, 3> ParseMeshTri(std::string line);
   static void ParseMeshVert(std::string line, std::vector<ImportedVert> &verts,
+                            std::vector<ImportedWeight> &weights,
                             i32 &weightCounter);
   static i32 ParseMeshTrisNum(std::string content);
   static i32 ParseMeshVertNum(std::string content);

@@ -21,17 +21,21 @@ struct ImportedJoint {
 };
 
 struct ImportedVert {
-  int joint;
-  float bias;
+  f32 u, v;
+  i32 startWeight;
+  i32 countWeight;
+};
+
+struct ImportedWeight {
+  i32 joint;
+  f32 bias;
   glm::vec3 pos;
-  float u, v;
-  int startWeight;
-  int countWeight;
 };
 
 struct ImportedMesh {
   std::vector<ImportedVert> verts;
   std::vector<std::array<i32, 3>> tris;
+  std::vector<ImportedWeight> weights;
 };
 
 struct ImportedModel {
